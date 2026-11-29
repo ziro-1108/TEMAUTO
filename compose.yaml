@@ -1,0 +1,49 @@
+name: tem-agent-platform
+x-app-env: &app-env
+  DATABASE_URL: mysql+pymysql://tem:${MYSQL_PASSWORD:-tem_dev_password}@db:3306/tem_agent?charset=utf8mb4
+  STORAGE_DIR: /app/data
+  GENERATION_PROVIDER: ${GENERATION_PROVIDER:-codex}
+  LLM_BASE_URL: ${LLM_BASE_URL:-}
+  LLM_MODEL: ${LLM_MODEL:-}
+  LLM_API_KEY: ${LLM_API_KEY:-}
+  LLM_VISION: ${LLM_VISION:-false}
+services:
+  db:
+    image: mysql:8.4
+    environment:
+      MYSQL_DATABASE: tem_agent
+      MYSQL_USER: tem
+      MYSQL_PASSWORD: ${MYSQL_PASSWORD:-tem_dev_password}
+      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:-tem_root_dev_password}
+    command: ["--character-set-server=utf8mb4", "--collation-server=utf8mb4_unicode_ci"]
+    volumes: ["mysql_data:/var/lib/mysql"]
+    healthcheck:
+      test: ["CMD", "mysqladmin", "ping", "-h", "localhost", "--silent"]
+      interval: 5s
+      timeout: 3s
+      retries: 30
+    restart: unless-stopped
+  api:
+    build: .
+    environment: *app-env
+    ports: ["127.0.0.1:8000:8000"]
+    volumes: ["image_data:/app/data"]
+    depends_on:
+      db: {condition: service_healthy}
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/api/health')"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+    restart: unless-stopped
+  worker:
+    build: .
+    command: ["python", "-m", "app.worker"]
+    environment: *app-env
+    volumes: ["image_data:/app/data"]
+    depends_on:
+      api: {condition: service_healthy}
+    restart: unless-stopped
+volumes:
+  mysql_data:
+  image_data:
